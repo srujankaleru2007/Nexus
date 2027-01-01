@@ -116,6 +116,26 @@ export async function withExponentialBackoff<T>(
 }
 
 /**
+ * Reduces an unknown error to a safe, non-sensitive string for logging.
+ *
+ * Third-party SDK errors (e.g. Octokit) carry the originating request —
+ * including Authorization headers — on the error object, so raw errors must
+ * never be logged directly. Only non-sensitive fields are surfaced.
+ */
+export function sanitizeErrorForLog(error: unknown): string {
+  if (!error || typeof error !== "object") {
+    return String(error);
+  }
+
+  const err = error as Record<string, unknown>;
+  const name = typeof err.name === "string" ? err.name : "Error";
+  const status = typeof err.status === "number" ? `status=${err.status}` : "";
+  const message = typeof err.message === "string" ? err.message : "";
+
+  return [name, status, message].filter(Boolean).join(" ").trim() || "Unknown error";
+}
+
+/**
  * Executes async tasks with bounded concurrency limit.
  */
 export async function mapWithConcurrency<TIn, TOut>(

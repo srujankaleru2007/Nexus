@@ -71,8 +71,7 @@ export async function POST(request: Request) {
       repoName,
       visibility,
       description,
-      githubToken,
-      internalKey,
+      userId,
     },
   });
 

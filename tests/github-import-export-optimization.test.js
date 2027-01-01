@@ -36,6 +36,12 @@ function loadTsModule(relPath) {
     if (id === "./utils") {
       return loadTsModule("src/features/projects/inngest/utils.ts");
     }
+    if (id === "./github-auth") {
+      return {
+        assertProjectOwnership: async () => {},
+        resolveUserGithubToken: async () => "test-token",
+      };
+    }
     return cjsRequire(id);
   };
 

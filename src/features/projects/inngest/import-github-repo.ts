@@ -8,13 +8,18 @@ import { inngest } from "@/inngest/client";
 
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
-import { mapWithConcurrency, withExponentialBackoff } from "./utils";
+import { assertProjectOwnership, resolveUserGithubToken } from "./github-auth";
+import {
+  mapWithConcurrency,
+  sanitizeErrorForLog,
+  withExponentialBackoff,
+} from "./utils";
 
 interface ImportGithubRepoEvent {
   owner: string;
   repo: string;
   projectId: Id<"projects">;
-  githubToken: string;
+  userId: string;
 }
 
 // Configurable constants for chunking and concurrency
@@ -58,7 +63,7 @@ export const importGithubRepo = inngest.createFunction(
   },
   { event: "github/import.repo" },
   async ({ event, step }) => {
-    const { owner, repo, projectId, githubToken } =
+    const { owner, repo, projectId, userId } =
       event.data as ImportGithubRepoEvent;
 
     const internalKey = process.env.NEXUS_CONVEX_INTERNAL_KEY;
@@ -68,6 +73,15 @@ export const importGithubRepo = inngest.createFunction(
       );
     }
 
+    // The userId travels in the event payload, so ownership is re-verified
+    // against the authoritative project record before any credentialed work.
+    await step.run("verify-project-ownership", async () => {
+      await assertProjectOwnership(internalKey, projectId, userId);
+    });
+
+    // Resolve the OAuth token from Clerk inside the worker so it never enters
+    // the event payload, a step input/output, or a log.
+    const githubToken = await resolveUserGithubToken(userId);
     const octokit = new Octokit({ auth: githubToken });
 
     // Cleanup any existing files in the project
@@ -245,8 +259,7 @@ export const importGithubRepo = inngest.createFunction(
                   } catch (binErr) {
                     // Non-critical binary file failure should not abort the whole import
                     console.warn(
-                      `Binary file upload skipped/failed for ${file.path}:`,
-                      binErr,
+                      `Binary file upload skipped/failed for ${file.path}: ${sanitizeErrorForLog(binErr)}`,
                     );
                     batchFailed++;
                   }
@@ -263,7 +276,9 @@ export const importGithubRepo = inngest.createFunction(
                   batchSuccess++;
                 }
               } catch (err) {
-                console.error(`Failed to import file: ${file.path}`, err);
+                console.error(
+                  `Failed to import file: ${file.path}: ${sanitizeErrorForLog(err)}`,
+                );
                 batchFailed++;
               }
             },
